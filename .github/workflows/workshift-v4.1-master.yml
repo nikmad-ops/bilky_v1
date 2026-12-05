@@ -180,11 +180,36 @@ jobs:
             local bot_token="$1"
             local chat_id="$2"
             local message="$3"
+            local payload response rc attempt
 
             [ -n "$bot_token" ] || return 0
             [ -n "$chat_id" ] || return 0
+            payload=$(jq -nc --arg chat_id "$chat_id" --arg text "$message" '{chat_id:$chat_id,text:$text}') || return $?
 
-            curl --fail --silent --show-error               --request POST               --header 'Content-Type: application/json'               --data "$(jq -nc --arg chat_id "$chat_id" --arg text "$message" '{chat_id:$chat_id,text:$text}')"               "https://api.telegram.org/bot${bot_token}/sendMessage" >/dev/null
+            for attempt in 1 2 3; do
+              if response=$(curl --fail --silent --show-error --request POST --header 'Content-Type: application/json' --data "$payload" "https://api.telegram.org/bot${bot_token}/sendMessage"); then
+                if jq -e '.ok == true and (.result.message_id | type == "number")' >/dev/null 2>&1 <<< "$response"; then
+                  return 0
+                fi
+                echo "::warning::Telegram response did not confirm delivery; not retrying to avoid duplicate messages"
+                return 1
+              else
+                rc=$?
+              fi
+
+              # Only retry connection establishment failures, not ambiguous post-send failures.
+              case "$rc" in
+                5|6|7|35)
+                  if [ "$attempt" -lt 3 ]; then
+                    echo "::warning::Telegram connection failed (curl rc=$rc, attempt $attempt/3); retrying in 5 seconds"
+                    sleep 5
+                  else
+                    return "$rc"
+                  fi
+                  ;;
+                *) return "$rc" ;;
+              esac
+            done
           }
 
           notify_user_and_admin() {
@@ -324,9 +349,36 @@ jobs:
             local bot_token="$1"
             local chat_id="$2"
             local message="$3"
+            local payload response rc attempt
+
             [ -n "$bot_token" ] || return 0
             [ -n "$chat_id" ] || return 0
-            curl --fail --silent --show-error               --request POST               --header 'Content-Type: application/json'               --data "$(jq -nc --arg chat_id "$chat_id" --arg text "$message" '{chat_id:$chat_id,text:$text}')"               "https://api.telegram.org/bot${bot_token}/sendMessage" >/dev/null
+            payload=$(jq -nc --arg chat_id "$chat_id" --arg text "$message" '{chat_id:$chat_id,text:$text}') || return $?
+
+            for attempt in 1 2 3; do
+              if response=$(curl --fail --silent --show-error --request POST --header 'Content-Type: application/json' --data "$payload" "https://api.telegram.org/bot${bot_token}/sendMessage"); then
+                if jq -e '.ok == true and (.result.message_id | type == "number")' >/dev/null 2>&1 <<< "$response"; then
+                  return 0
+                fi
+                echo "::warning::Telegram response did not confirm delivery; not retrying to avoid duplicate messages"
+                return 1
+              else
+                rc=$?
+              fi
+
+              # Only retry connection establishment failures, not ambiguous post-send failures.
+              case "$rc" in
+                5|6|7|35)
+                  if [ "$attempt" -lt 3 ]; then
+                    echo "::warning::Telegram connection failed (curl rc=$rc, attempt $attempt/3); retrying in 5 seconds"
+                    sleep 5
+                  else
+                    return "$rc"
+                  fi
+                  ;;
+                *) return "$rc" ;;
+              esac
+            done
           }
 
           if [ "$SUCCESS" = "true" ]; then
