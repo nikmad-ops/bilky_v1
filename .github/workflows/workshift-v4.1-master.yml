@@ -216,6 +216,7 @@ jobs:
 
           notify_user_and_admin() {
             local message="$1"
+            local admin_message="${2:-$1}"
             local client_rc=0
             local admin_rc=0
 
@@ -223,7 +224,7 @@ jobs:
 
             if [ -n "$ADMIN_TELEGRAM_BOT_TOKEN" ] && [ -n "$ADMIN_TELEGRAM_CHAT_ID" ]; then
               if [ "$ADMIN_TELEGRAM_BOT_TOKEN" != "$TELEGRAM_BOT_TOKEN" ] || [ "$ADMIN_TELEGRAM_CHAT_ID" != "$TELEGRAM_CHAT_ID" ]; then
-                send_message "$ADMIN_TELEGRAM_BOT_TOKEN" "$ADMIN_TELEGRAM_CHAT_ID" "$message" || admin_rc=$?
+                send_message "$ADMIN_TELEGRAM_BOT_TOKEN" "$ADMIN_TELEGRAM_CHAT_ID" "$admin_message" || admin_rc=$?
               fi
             fi
 
@@ -344,7 +345,8 @@ jobs:
             elif [ "$CYCLE" -eq 2 ]; then
               if [ "$ACTION" = "morning" ]; then LABEL="Morning"; else LABEL="Evening"; fi
               MESSAGE="⚠️ Bilky recovery for ${CLIENT_LABEL}: ${LABEL} is still in progress after 6 attempts. Third recovery cycle started."
-              notify_admin_only "$MESSAGE"
+              CUSTOMER_MESSAGE="Bilky for ${CLIENT_LABEL}: ${LABEL} is taking a little longer than expected. No action is required from you. We are taking care of it and will send a confirmation once completed."
+              notify_user_and_admin "$CUSTOMER_MESSAGE" "$MESSAGE"
               echo "Cycle 2 exhausted. Waiting 2 minutes before Cycle 3."
               sleep 120
             elif [ "$CYCLE" -eq 3 ]; then
@@ -438,7 +440,7 @@ jobs:
             fi
             ADMIN_MESSAGE="$USER_MESSAGE"
           else
-            # Customer-facing notifications are success-only. Admin owns recovery.
+            # Customer receives only a neutral six-attempt progress message and confirmed success; terminal failures are admin-only.
             USER_MESSAGE=""
             if [ "$RESULT_PRESENT" = "true" ] && [ "$RESULT_STATUS" = "requires_attention" ] && [ "$RESULT_ATTEMPTS" = "12" ]; then
               ADMIN_MESSAGE="⚠️ Bilky for ${CLIENT_LABEL}: ${LABEL} requires attention. Automatic recovery exhausted after 12 attempts."
