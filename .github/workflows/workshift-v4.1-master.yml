@@ -241,12 +241,11 @@ jobs:
             fi
           }
 
-          for CYCLE in 1 2 3; do
-            echo "=== V4.1 cycle ${CYCLE}/3 ==="
+          for CYCLE in 1 2 3 4; do
+            echo "=== V4.1 cycle ${CYCLE}/4 ==="
 
-            # Preserve requested first provider; switch to the other for cycle 2.
-            # Cycle 3 returns to the first provider unless infrastructure errors
-            # show that it cannot connect while the alternative can.
+            # Scheduled recovery: Scrapeless -> Browserless -> adaptive -> Browserless.
+            # Preserve the explicit Airtop manual override and the initial provider for manual dispatch.
             if [ "$BROWSER_PROVIDER" = "airtop" ]; then
               RUN_PROVIDER="airtop"
             elif [ "$CYCLE" -eq 1 ]; then
@@ -257,6 +256,8 @@ jobs:
               else
                 RUN_PROVIDER="scrapeless"
               fi
+            elif [ "$CYCLE" -eq 4 ]; then
+              RUN_PROVIDER="browserless"
             else
               if [ "$BROWSER_PROVIDER" = "scrapeless" ] &&
                  [ "$scrapeless_infra_failures" -ge 2 ] &&
@@ -270,12 +271,13 @@ jobs:
                 RUN_PROVIDER="$BROWSER_PROVIDER"
               fi
             fi
-            echo "Cycle ${CYCLE}/3 provider=${RUN_PROVIDER}; Scrapeless infrastructure errors=${scrapeless_infra_failures}, Browserless infrastructure errors=${browserless_infra_failures}"
+            echo "Cycle ${CYCLE}/4 provider=${RUN_PROVIDER}; Scrapeless infrastructure errors=${scrapeless_infra_failures}, Browserless infrastructure errors=${browserless_infra_failures}"
 
             for LOCAL_ATTEMPT in 1 2 3; do
               GLOBAL_ATTEMPT=$(( (CYCLE - 1) * 3 + LOCAL_ATTEMPT ))
-              echo "=== V4.1 attempt ${GLOBAL_ATTEMPT}/9 (cycle=${CYCLE}, local=${LOCAL_ATTEMPT}/3, provider=${RUN_PROVIDER}) ==="
+              echo "=== V4.1 attempt ${GLOBAL_ATTEMPT}/12 (cycle=${CYCLE}, local=${LOCAL_ATTEMPT}/3, provider=${RUN_PROVIDER}) ==="
 
+              last_error=""
               set +e
               ACTION="$ACTION" ATTEMPT="$LOCAL_ATTEMPT" GLOBAL_ATTEMPT="$GLOBAL_ATTEMPT" EXECUTE="true" BROWSER_PROVIDER="$RUN_PROVIDER" npm run workshift
               rc=$?
@@ -321,7 +323,7 @@ jobs:
                   ;;
               esac
 
-              if [ "$GLOBAL_ATTEMPT" -lt 9 ]; then
+              if [ "$GLOBAL_ATTEMPT" -lt 12 ]; then
                 if [ "$LOCAL_ATTEMPT" -lt 3 ]; then
                   echo "Real Bilky failure. Waiting 2 minutes before next attempt."
                   sleep 120
@@ -341,9 +343,15 @@ jobs:
               sleep 120
             elif [ "$CYCLE" -eq 2 ]; then
               if [ "$ACTION" = "morning" ]; then LABEL="Morning"; else LABEL="Evening"; fi
-              MESSAGE="⚠️ Bilky recovery for ${CLIENT_LABEL}: ${LABEL} is still in progress after 6 attempts. Final recovery cycle started."
+              MESSAGE="⚠️ Bilky recovery for ${CLIENT_LABEL}: ${LABEL} is still in progress after 6 attempts. Third recovery cycle started."
               notify_admin_only "$MESSAGE"
               echo "Cycle 2 exhausted. Waiting 2 minutes before Cycle 3."
+              sleep 120
+            elif [ "$CYCLE" -eq 3 ]; then
+              if [ "$ACTION" = "morning" ]; then LABEL="Morning"; else LABEL="Evening"; fi
+              MESSAGE="⚠️ Bilky recovery for ${CLIENT_LABEL}: ${LABEL} is still in progress after 9 attempts. Final Browserless recovery cycle started."
+              notify_admin_only "$MESSAGE"
+              echo "Cycle 3 exhausted. Waiting 2 minutes before Cycle 4."
               sleep 120
             fi
           done
@@ -351,7 +359,7 @@ jobs:
           if [ "$terminal_success" = "true" ]; then
             jq -n               --arg client "${{ inputs.client_id }}"               --arg action "$ACTION"               --arg status "$terminal_status"               --arg fact "$terminal_fact"               --arg http "$terminal_http"               --argjson globalAttempt "$terminal_global_attempt"               --argjson success true               '{client:$client,action:$action,success:$success,status:$status,fact:$fact,httpStatus:$http,terminalGlobalAttempt:$globalAttempt}'               > v4-result.json
           else
-            jq -n               --arg client "${{ inputs.client_id }}"               --arg action "$ACTION"               --arg error "$last_error"               --argjson success false               '{client:$client,action:$action,success:$success,status:"requires_attention",attempts:9,cycles:3,error:$error}'               > v4-result.json
+            jq -n               --arg client "${{ inputs.client_id }}"               --arg action "$ACTION"               --arg error "$last_error"               --argjson success false               '{client:$client,action:$action,success:$success,status:"requires_attention",attempts:12,cycles:4,error:$error}'               > v4-result.json
           fi
 
       - name: Send terminal notification
@@ -431,8 +439,8 @@ jobs:
             ADMIN_MESSAGE="$USER_MESSAGE"
           else
             USER_MESSAGE="Bilky for ${CLIENT_LABEL}: ${LABEL} could not be confirmed automatically yet. No action is required from you."
-            if [ "$RESULT_PRESENT" = "true" ] && [ "$RESULT_STATUS" = "requires_attention" ] && [ "$RESULT_ATTEMPTS" = "9" ]; then
-              ADMIN_MESSAGE="⚠️ Bilky for ${CLIENT_LABEL}: ${LABEL} requires attention. Automatic recovery exhausted after 9 attempts."
+            if [ "$RESULT_PRESENT" = "true" ] && [ "$RESULT_STATUS" = "requires_attention" ] && [ "$RESULT_ATTEMPTS" = "12" ]; then
+              ADMIN_MESSAGE="⚠️ Bilky for ${CLIENT_LABEL}: ${LABEL} requires attention. Automatic recovery exhausted after 12 attempts."
             else
               ADMIN_MESSAGE="⚠️ Bilky for ${CLIENT_LABEL}: ${LABEL} requires attention. Recovery workflow ended unexpectedly before a terminal result."
             fi
