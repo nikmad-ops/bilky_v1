@@ -438,7 +438,8 @@ jobs:
             fi
             ADMIN_MESSAGE="$USER_MESSAGE"
           else
-            USER_MESSAGE="Bilky for ${CLIENT_LABEL}: ${LABEL} could not be confirmed automatically yet. No action is required from you."
+            # Customer-facing notifications are success-only. Admin owns recovery.
+            USER_MESSAGE=""
             if [ "$RESULT_PRESENT" = "true" ] && [ "$RESULT_STATUS" = "requires_attention" ] && [ "$RESULT_ATTEMPTS" = "12" ]; then
               ADMIN_MESSAGE="⚠️ Bilky for ${CLIENT_LABEL}: ${LABEL} requires attention. Automatic recovery exhausted after 12 attempts."
             else
@@ -449,7 +450,11 @@ jobs:
           CLIENT_RC=0
           ADMIN_RC=0
 
-          send_message "$TELEGRAM_BOT_TOKEN" "$TELEGRAM_CHAT_ID" "$USER_MESSAGE" || CLIENT_RC=$?
+          if [ "$SUCCESS" = "true" ]; then
+            send_message "$TELEGRAM_BOT_TOKEN" "$TELEGRAM_CHAT_ID" "$USER_MESSAGE" || CLIENT_RC=$?
+          else
+            echo "Terminal failure: customer notification suppressed; admin recovery required."
+          fi
 
           if [ -n "$ADMIN_TELEGRAM_BOT_TOKEN" ] && [ -n "$ADMIN_TELEGRAM_CHAT_ID" ]; then
             if [ "$ADMIN_TELEGRAM_BOT_TOKEN" != "$TELEGRAM_BOT_TOKEN" ] || [ "$ADMIN_TELEGRAM_CHAT_ID" != "$TELEGRAM_CHAT_ID" ] || [ "$ADMIN_MESSAGE" != "$USER_MESSAGE" ]; then
