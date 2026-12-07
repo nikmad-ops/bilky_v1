@@ -8,6 +8,7 @@ export const TIMEZONE = "Europe/Madrid";
 
 const AIRTOP_SESSION_BUDGET_MS = 28000;
 const SCRAPELESS_SESSION_BUDGET_MS = 50000;
+const BROWSERLESS_SESSION_BUDGET_MS = 50000;
 const POST_LOGIN_STATE_TIMEOUT_MS = 8000;
 const FORENSIC_CAPTURE_BUDGET_MS = 3500;
 const AIRTOP_PROFILE_NAME = process.env.AIRTOP_PROFILE_NAME || "bilky-nik";
@@ -120,9 +121,9 @@ export function createProductionClient({
   let scrapelessCaptchaWaiter = null;
 
   function sessionBudgetMs() {
-    return provider === "scrapeless"
-      ? SCRAPELESS_SESSION_BUDGET_MS
-      : AIRTOP_SESSION_BUDGET_MS;
+    if (provider === "scrapeless") return SCRAPELESS_SESSION_BUDGET_MS;
+    if (provider === "browserless") return BROWSERLESS_SESSION_BUDGET_MS;
+    return AIRTOP_SESSION_BUDGET_MS;
   }
 
   async function connect() {
@@ -782,7 +783,7 @@ export function createProductionClient({
 
   async function waitAfterLogin(
     date,
-    timeoutMs = provider === "scrapeless"
+    timeoutMs = provider === "scrapeless" || provider === "browserless"
       ? remainingSessionMs()
       : POST_LOGIN_STATE_TIMEOUT_MS
   ) {
