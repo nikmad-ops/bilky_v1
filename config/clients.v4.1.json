@@ -69,7 +69,7 @@
     }
   },
   "recovery": {
-    "cycles": 3,
+    "cycles": 4,
     "attemptsPerCycle": 3,
     "retryMinutes": 2,
     "airtopSessionBudgetMs": 28000,
