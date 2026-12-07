@@ -70,7 +70,7 @@
   },
   "recovery": {
     "cycles": 3,
-    "attemptsPerCycle": 5,
+    "attemptsPerCycle": 3,
     "retryMinutes": 2,
     "airtopSessionBudgetMs": 28000,
     "postLoginStateTimeoutMs": 8000,
