@@ -175,6 +175,8 @@ jobs:
           terminal_http=""
           terminal_global_attempt=""
           last_error=""
+          scrapeless_infra_failures=0
+          browserless_infra_failures=0
 
           send_message() {
             local bot_token="$1"
@@ -242,12 +244,40 @@ jobs:
           for CYCLE in 1 2 3; do
             echo "=== V4.1 cycle ${CYCLE}/3 ==="
 
-            for LOCAL_ATTEMPT in 1 2 3 4 5; do
-              GLOBAL_ATTEMPT=$(( (CYCLE - 1) * 5 + LOCAL_ATTEMPT ))
-              echo "=== V4.1 attempt ${GLOBAL_ATTEMPT}/15 (cycle=${CYCLE}, local=${LOCAL_ATTEMPT}/5) ==="
+            # Preserve requested first provider; switch to the other for cycle 2.
+            # Cycle 3 returns to the first provider unless infrastructure errors
+            # show that it cannot connect while the alternative can.
+            if [ "$BROWSER_PROVIDER" = "airtop" ]; then
+              RUN_PROVIDER="airtop"
+            elif [ "$CYCLE" -eq 1 ]; then
+              RUN_PROVIDER="$BROWSER_PROVIDER"
+            elif [ "$CYCLE" -eq 2 ]; then
+              if [ "$BROWSER_PROVIDER" = "scrapeless" ]; then
+                RUN_PROVIDER="browserless"
+              else
+                RUN_PROVIDER="scrapeless"
+              fi
+            else
+              if [ "$BROWSER_PROVIDER" = "scrapeless" ] &&
+                 [ "$scrapeless_infra_failures" -ge 2 ] &&
+                 [ "$browserless_infra_failures" -lt 2 ]; then
+                RUN_PROVIDER="browserless"
+              elif [ "$BROWSER_PROVIDER" = "browserless" ] &&
+                   [ "$browserless_infra_failures" -ge 2 ] &&
+                   [ "$scrapeless_infra_failures" -lt 2 ]; then
+                RUN_PROVIDER="scrapeless"
+              else
+                RUN_PROVIDER="$BROWSER_PROVIDER"
+              fi
+            fi
+            echo "Cycle ${CYCLE}/3 provider=${RUN_PROVIDER}; Scrapeless infrastructure errors=${scrapeless_infra_failures}, Browserless infrastructure errors=${browserless_infra_failures}"
+
+            for LOCAL_ATTEMPT in 1 2 3; do
+              GLOBAL_ATTEMPT=$(( (CYCLE - 1) * 3 + LOCAL_ATTEMPT ))
+              echo "=== V4.1 attempt ${GLOBAL_ATTEMPT}/9 (cycle=${CYCLE}, local=${LOCAL_ATTEMPT}/3, provider=${RUN_PROVIDER}) ==="
 
               set +e
-              ACTION="$ACTION" ATTEMPT="$LOCAL_ATTEMPT" GLOBAL_ATTEMPT="$GLOBAL_ATTEMPT" EXECUTE="true" BROWSER_PROVIDER="$BROWSER_PROVIDER" npm run workshift
+              ACTION="$ACTION" ATTEMPT="$LOCAL_ATTEMPT" GLOBAL_ATTEMPT="$GLOBAL_ATTEMPT" EXECUTE="true" BROWSER_PROVIDER="$RUN_PROVIDER" npm run workshift
               rc=$?
               set -e
 
@@ -257,7 +287,7 @@ jobs:
                 fact=$(jq -r '.fact // empty' run-result.json)
                 http=$(jq -r '.httpStatus // empty' run-result.json)
 
-                jq -nc                   --arg client "$CLIENT_ID"                   --arg action "$ACTION"                   --argjson cycle "$CYCLE"                   --argjson cycleAttempt "$LOCAL_ATTEMPT"                   --argjson globalAttempt "$GLOBAL_ATTEMPT"                   --arg status "$status"                   --arg fact "$fact"                   --arg http "$http"                   '{client:$client,action:$action,cycle:$cycle,cycleAttempt:$cycleAttempt,globalAttempt:$globalAttempt,outcome:"business_result",status:$status,fact:$fact,httpStatus:$http}'                   >> v4-attempts.ndjson
+                jq -nc                   --arg client "$CLIENT_ID"                   --arg action "$ACTION"                   --arg provider "$RUN_PROVIDER"                   --argjson cycle "$CYCLE"                   --argjson cycleAttempt "$LOCAL_ATTEMPT"                   --argjson globalAttempt "$GLOBAL_ATTEMPT"                   --arg status "$status"                   --arg fact "$fact"                   --arg http "$http"                   '{client:$client,action:$action,cycle:$cycle,cycleAttempt:$cycleAttempt,globalAttempt:$globalAttempt,provider:$provider,outcome:"business_result",status:$status,fact:$fact,httpStatus:$http}'                   >> v4-attempts.ndjson
 
                 if [ "$success" = "true" ] && { [ "$status" = "clicked" ] || [ "$status" = "already_done" ]; }; then
                   terminal_success=true
@@ -277,11 +307,22 @@ jobs:
                   last_error="workshift process rc=${rc}"
                 fi
 
-                jq -nc                   --arg client "$CLIENT_ID"                   --arg action "$ACTION"                   --argjson cycle "$CYCLE"                   --argjson cycleAttempt "$LOCAL_ATTEMPT"                   --argjson globalAttempt "$GLOBAL_ATTEMPT"                   --arg error "$last_error"                   '{client:$client,action:$action,cycle:$cycle,cycleAttempt:$cycleAttempt,globalAttempt:$globalAttempt,outcome:"failure",error:$error}'                   >> v4-attempts.ndjson
+                jq -nc                   --arg client "$CLIENT_ID"                   --arg action "$ACTION"                   --arg provider "$RUN_PROVIDER"                   --argjson cycle "$CYCLE"                   --argjson cycleAttempt "$LOCAL_ATTEMPT"                   --argjson globalAttempt "$GLOBAL_ATTEMPT"                   --arg error "$last_error"                   '{client:$client,action:$action,cycle:$cycle,cycleAttempt:$cycleAttempt,globalAttempt:$globalAttempt,provider:$provider,outcome:"failure",error:$error}'                   >> v4-attempts.ndjson
               fi
 
-              if [ "$GLOBAL_ATTEMPT" -lt 15 ]; then
-                if [ "$LOCAL_ATTEMPT" -lt 5 ]; then
+              # Count infrastructure errors, not CAPTCHA or page-state timeouts.
+              case "$last_error" in
+                *ERR_TUNNEL_CONNECTION_FAILED*|*ERR_PROXY_CONNECTION_FAILED*|*ECONNREFUSED*|*ECONNRESET*|*ENOTFOUND*|*WebSocket*|*websocket*|*Missing\ BROWSERLESS_TOKEN*|*Missing\ SCRAPELESS_API_KEY*)
+                  if [ "$RUN_PROVIDER" = "scrapeless" ]; then
+                    scrapeless_infra_failures=$((scrapeless_infra_failures + 1))
+                  elif [ "$RUN_PROVIDER" = "browserless" ]; then
+                    browserless_infra_failures=$((browserless_infra_failures + 1))
+                  fi
+                  ;;
+              esac
+
+              if [ "$GLOBAL_ATTEMPT" -lt 9 ]; then
+                if [ "$LOCAL_ATTEMPT" -lt 3 ]; then
                   echo "Real Bilky failure. Waiting 2 minutes before next attempt."
                   sleep 120
                 fi
@@ -300,7 +341,7 @@ jobs:
               sleep 120
             elif [ "$CYCLE" -eq 2 ]; then
               if [ "$ACTION" = "morning" ]; then LABEL="Morning"; else LABEL="Evening"; fi
-              MESSAGE="⚠️ Bilky recovery for ${CLIENT_LABEL}: ${LABEL} is still in progress after 10 attempts. Final recovery cycle started."
+              MESSAGE="⚠️ Bilky recovery for ${CLIENT_LABEL}: ${LABEL} is still in progress after 6 attempts. Final recovery cycle started."
               notify_admin_only "$MESSAGE"
               echo "Cycle 2 exhausted. Waiting 2 minutes before Cycle 3."
               sleep 120
@@ -310,7 +351,7 @@ jobs:
           if [ "$terminal_success" = "true" ]; then
             jq -n               --arg client "${{ inputs.client_id }}"               --arg action "$ACTION"               --arg status "$terminal_status"               --arg fact "$terminal_fact"               --arg http "$terminal_http"               --argjson globalAttempt "$terminal_global_attempt"               --argjson success true               '{client:$client,action:$action,success:$success,status:$status,fact:$fact,httpStatus:$http,terminalGlobalAttempt:$globalAttempt}'               > v4-result.json
           else
-            jq -n               --arg client "${{ inputs.client_id }}"               --arg action "$ACTION"               --arg error "$last_error"               --argjson success false               '{client:$client,action:$action,success:$success,status:"requires_attention",attempts:15,cycles:3,error:$error}'               > v4-result.json
+            jq -n               --arg client "${{ inputs.client_id }}"               --arg action "$ACTION"               --arg error "$last_error"               --argjson success false               '{client:$client,action:$action,success:$success,status:"requires_attention",attempts:9,cycles:3,error:$error}'               > v4-result.json
           fi
 
       - name: Send terminal notification
@@ -390,8 +431,8 @@ jobs:
             ADMIN_MESSAGE="$USER_MESSAGE"
           else
             USER_MESSAGE="Bilky for ${CLIENT_LABEL}: ${LABEL} could not be confirmed automatically yet. No action is required from you."
-            if [ "$RESULT_PRESENT" = "true" ] && [ "$RESULT_STATUS" = "requires_attention" ] && [ "$RESULT_ATTEMPTS" = "15" ]; then
-              ADMIN_MESSAGE="⚠️ Bilky for ${CLIENT_LABEL}: ${LABEL} requires attention. Automatic recovery exhausted after 15 attempts."
+            if [ "$RESULT_PRESENT" = "true" ] && [ "$RESULT_STATUS" = "requires_attention" ] && [ "$RESULT_ATTEMPTS" = "9" ]; then
+              ADMIN_MESSAGE="⚠️ Bilky for ${CLIENT_LABEL}: ${LABEL} requires attention. Automatic recovery exhausted after 9 attempts."
             else
               ADMIN_MESSAGE="⚠️ Bilky for ${CLIENT_LABEL}: ${LABEL} requires attention. Recovery workflow ended unexpectedly before a terminal result."
             fi
