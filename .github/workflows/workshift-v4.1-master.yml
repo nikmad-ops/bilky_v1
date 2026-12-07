@@ -337,8 +337,8 @@ jobs:
 
             if [ "$CYCLE" -eq 1 ]; then
               if [ "$ACTION" = "morning" ]; then LABEL="Morning"; else LABEL="Evening"; fi
-              MESSAGE="Bilky for ${CLIENT_LABEL}: ${LABEL} is taking a little longer than usual. We’re continuing automatically. No action is required from you."
-              notify_user_and_admin "$MESSAGE"
+              MESSAGE="⚠️ Bilky recovery for ${CLIENT_LABEL}: ${LABEL} is still in progress after 3 attempts. Second recovery cycle started."
+              notify_admin_only "$MESSAGE"
               echo "Cycle 1 exhausted. Waiting 2 minutes before Cycle 2."
               sleep 120
             elif [ "$CYCLE" -eq 2 ]; then
