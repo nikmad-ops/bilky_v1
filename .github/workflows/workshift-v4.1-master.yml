@@ -292,7 +292,7 @@ jobs:
 
                 jq -nc                   --arg client "$CLIENT_ID"                   --arg action "$ACTION"                   --arg provider "$RUN_PROVIDER"                   --argjson cycle "$CYCLE"                   --argjson cycleAttempt "$LOCAL_ATTEMPT"                   --argjson globalAttempt "$GLOBAL_ATTEMPT"                   --arg status "$status"                   --arg fact "$fact"                   --arg http "$http"                   '{client:$client,action:$action,cycle:$cycle,cycleAttempt:$cycleAttempt,globalAttempt:$globalAttempt,provider:$provider,outcome:"business_result",status:$status,fact:$fact,httpStatus:$http}'                   >> v4-attempts.ndjson
 
-                if [ "$success" = "true" ] && { [ "$status" = "clicked" ] || [ "$status" = "already_done" ]; }; then
+                if [ "$success" = "true" ] && { [ "$status" = "clicked" ] || [ "$status" = "already_done" ] || [ "$status" = "bank_holiday" ]; }; then
                   terminal_success=true
                   terminal_status="$status"
                   terminal_fact="$fact"
@@ -433,12 +433,20 @@ jobs:
           }
 
           if [ "$SUCCESS" = "true" ]; then
-            if [ -n "$FACT" ]; then
+            if [ "$RESULT_STATUS" = "bank_holiday" ]; then
+              if [ "$ACTION" = "morning" ]; then
+                USER_MESSAGE="Bilky for ${CLIENT_LABEL} ${DATE}: Bank holiday. No clock-in is needed today."
+                ADMIN_MESSAGE="Bilky: Bank holiday detected for ${CLIENT_LABEL} on ${DATE}. Attendance automation skipped."
+              else
+                USER_MESSAGE=""
+                ADMIN_MESSAGE=""
+              fi
+            elif [ -n "$FACT" ]; then
               USER_MESSAGE="✅ Bilky for ${CLIENT_LABEL} ${DATE}: ${LABEL}. Fact: ${FACT:0:5}"
             else
               USER_MESSAGE="✅ Bilky for ${CLIENT_LABEL} ${DATE}: ${LABEL}. SUCCESS"
             fi
-            ADMIN_MESSAGE="$USER_MESSAGE"
+            if [ "$RESULT_STATUS" != "bank_holiday" ]; then ADMIN_MESSAGE="$USER_MESSAGE"; fi
           else
             # Customer receives only a neutral six-attempt progress message and confirmed success; terminal failures are admin-only.
             USER_MESSAGE=""
@@ -452,13 +460,13 @@ jobs:
           CLIENT_RC=0
           ADMIN_RC=0
 
-          if [ "$SUCCESS" = "true" ]; then
+          if [ "$SUCCESS" = "true" ] && [ -n "$USER_MESSAGE" ]; then
             send_message "$TELEGRAM_BOT_TOKEN" "$TELEGRAM_CHAT_ID" "$USER_MESSAGE" || CLIENT_RC=$?
           else
             echo "Terminal failure: customer notification suppressed; admin recovery required."
           fi
 
-          if [ -n "$ADMIN_TELEGRAM_BOT_TOKEN" ] && [ -n "$ADMIN_TELEGRAM_CHAT_ID" ]; then
+          if [ -n "$ADMIN_MESSAGE" ] && [ -n "$ADMIN_TELEGRAM_BOT_TOKEN" ] && [ -n "$ADMIN_TELEGRAM_CHAT_ID" ]; then
             if [ "$ADMIN_TELEGRAM_BOT_TOKEN" != "$TELEGRAM_BOT_TOKEN" ] || [ "$ADMIN_TELEGRAM_CHAT_ID" != "$TELEGRAM_CHAT_ID" ] || [ "$ADMIN_MESSAGE" != "$USER_MESSAGE" ]; then
               send_message "$ADMIN_TELEGRAM_BOT_TOKEN" "$ADMIN_TELEGRAM_CHAT_ID" "$ADMIN_MESSAGE" || ADMIN_RC=$?
             fi
