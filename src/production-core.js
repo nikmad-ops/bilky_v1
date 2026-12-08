@@ -978,6 +978,22 @@ export function createProductionClient({
     throw new Error(`Unable to reach Bilky Workshift; final state=${state}; url=${page.url()}`);
   }
 
+  async function detectBankHoliday(date) {
+    const container = page.locator(`#container_${date}`);
+    if (!(await container.isVisible().catch(() => false))) return null;
+
+    // The archived Bilky page renders "Festivo: ..." in Spanish, even when
+    // the translated UI says "Bank holiday". Only examine this day's header.
+    const header = container.locator(".card-header h4.card-header-title").first();
+    if (!(await header.count())) return null;
+    const heading = (await header.innerText().catch(() => "")).trim();
+    if (!/^(?:festivo|bank holiday)\s*:/i.test(heading) &&
+        !/^(?:festivo|bank holiday)$/i.test(heading)) return null;
+
+    log(`Bank holiday detected for ${date} from day heading: ${heading.slice(0, 120)}`);
+    return { success: true, status: "bank_holiday", date, holidayLabel: heading, provider };
+  }
+
   async function findShiftRow(date) {
     const container = page.locator(`#container_${date}`);
     const rows = container.locator("tr");
@@ -1045,6 +1061,8 @@ export function createProductionClient({
 
     try {
       await openWorkshiftWithInfrastructureRecovery(date);
+      const holiday = await detectBankHoliday(date);
+      if (holiday) return { ...holiday, action: mode };
       const { cell, cells } = await targetCells(mode, date);
 
       const fact = await readFact(cell);
@@ -1078,6 +1096,8 @@ export function createProductionClient({
       await openWorkshiftWithInfrastructureRecovery(date);
 
       return await withinSessionBudget(async () => {
+      const holiday = await detectBankHoliday(date);
+      if (holiday) return { ...holiday, action: mode };
       const { cell, cells } = await targetCells(mode, date);
       const alreadyFact = await readFact(cell);
 
